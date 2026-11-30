@@ -19,6 +19,7 @@ const slotName = id => single() ? "Internal image" : `Slot ${id}`;
 const blocked = () => pending || Boolean(transfer) || ["working","kernel-choice","reboot"].includes(job.State);
 const multibootHint = () => device?.Layout?.Multi ? '<aside class="slot-advice"><strong>For reliable multiboot, install OpenATV 8 or newer in slot 1.</strong><p>Slot 1 supplies the kernel and drivers for every slot. To use DreamOS alongside OpenATV, install DreamOS in slot 2 or higher.</p></aside>' : "";
 const disabled = flag => flag ? " disabled" : "";
+const sharedKernelWarning = () => device?.SharedKernel === "overwritten" ? `<section class="card panel" role="alert"><h2>Shared kernel overwritten</h2><p class="warning">A guest image replaced the kernel in slot 1's boot area. Slot 1 and the other images may not start until it is restored from slot 1.</p><div class="actions"><button class="danger" data-act="repair-kernel"${disabled(blocked())}>Repair shared kernel…</button></div></section>` : "";
 function navigate(name) {
 	if (page() === name) render(); else location.hash = name;
 }
@@ -71,6 +72,7 @@ function home() {
 	<div class="grid"><article class="card task featured"><span class="icon" aria-hidden="true">↗</span><h2>${single() ? "Start internal image" : "Start a slot"}</h2><p>Boot an image already installed on your box.</p>${internalNAND() ? `<button data-act="start" data-slot="1"${disabled(blocked() || !slots()[0]?.Installed)}>Start internal image</button>` : button("slots","Choose image")}</article>
 	<article class="card task"><span class="icon" aria-hidden="true">↑</span><h2>Upload an image</h2><p>Transfer an image file from your computer or phone.</p>${button("upload","Choose file",true)}</article>
 	<article class="card task"><span class="icon" aria-hidden="true">↓</span><h2>Download an image</h2><p>Choose a ${receiverModel()} image from the online catalogue.</p>${button("download","Browse images",true)}</article></div>
+	${sharedKernelWarning()}
 	<section><div class="section-head"><h2>Installed images</h2><span class="tag neutral">${single() ? "Internal image" : `${slots().length} slots`}</span></div>${multibootHint()}${slotCards(false)}</section>
 	<details class="card panel" id="hardware"><summary>Device information</summary><div id="device-rows"></div></details>`;
 }
@@ -124,6 +126,7 @@ function maintenance() {
 	<article class="card"><span class="icon" aria-hidden="true">ⓘ</span><h2>Device information</h2><p>View serial numbers, system, storage and network information.</p>${button("device","View device information",true)}</article>
 	<article class="card"><span class="icon" aria-hidden="true">↓</span><h2>Backups</h2><p>Save a complete image or just its receiver settings to your computer or phone.</p>${button("backup","Back up an image or settings",true)}</article>
 	<article class="card"><span class="icon" aria-hidden="true">↻</span><h2>Device firmware</h2><p>Check for an update to the internal ${receiverModel()} rescue loader.</p>${button("firmware","Rescue updates",true)}</article>
+	${device?.Layout?.Multi ? `<article class="card"><span class="icon" aria-hidden="true">⟳</span><h2>Repair shared kernel</h2><p>Restore slot 1's kernel to the shared boot area if a guest image overwrote it.</p><button class="secondary" data-act="repair-kernel"${disabled(blocked())}>Repair shared kernel…</button></article>` : ""}
 	${device?.Layout?.Multi ? `<article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Remove multiboot</h2><p>Keep slot 1 as the internal image. Remove the configured guest images and the STARTUP files.</p><button class="secondary" data-act="remove"${disabled(blocked())}>Remove multiboot…</button></article>` : ""}
 	</div>`;
 }
@@ -310,7 +313,7 @@ async function post(action, data) {
 	localError = ""; pending = true; generation++; chrome();
 	try {
 		const result = await api(action,data);
-		job = {State:"working",Action:action,Slot:data.Slot,Message:{start:"Starting image",restart:"Restarting Dreambox",download:"Contacting image server",install:"Installing image",remove:"Removing multiboot",backup:"Reading the backup source","rescue-update":"Checking the published rescue update"}[action]};
+		job = {State:"working",Action:action,Slot:data.Slot,Message:{start:"Starting image",restart:"Restarting Dreambox",download:"Contacting image server",install:"Installing image",remove:"Removing multiboot",backup:"Reading the backup source","rescue-update":"Checking the published rescue update","repair-kernel":"Checking the shared kernel"}[action]};
 		restarting = action === "start" || action === "restart";
 		navigate("job");
 		if (action === "backup" && result?.BackupID) {
@@ -376,6 +379,7 @@ async function action(name, id) {
 	case "start": if (await confirmation(`Start ${slotName(id)}?`,"The Dreambox will restart and boot this image.","Start image")) return post("start",{Slot:id,Confirm:"start"}); break;
 	case "restart": if (await confirmation("Restart Dreambox?","The receiver will restart with its current boot selection.","Restart")) return post("restart",{Confirm:"restart"}); break;
 	case "remove": if (await confirmation("Remove multiboot?","Keep slot 1 and its shared kernel. Permanently delete the configured guest images and all STARTUP files.","Remove multiboot",true)) return post("remove",{Confirm:"remove"}); break;
+	case "repair-kernel": if (await confirmation("Repair shared kernel?",`Restore slot 1's kernel to the shared boot area on this ${receiverModel()}. The current kernel is backed up first and the write is verified. Keep the receiver powered until it finishes.`,"Repair shared kernel")) return post("repair-kernel",{Confirm:"repair-kernel"}); break;
 	}
 }
 document.addEventListener("click",event => {
