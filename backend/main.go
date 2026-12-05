@@ -285,6 +285,9 @@ func info(w http.ResponseWriter) {
 		if warning != "" {
 			m["ImageWarning"] = warning
 		}
+		if health := sharedKernelHealth(l); health != "" {
+			m["SharedKernel"] = health
+		}
 	}
 	reply(w, m)
 }
@@ -567,12 +570,19 @@ func api(w http.ResponseWriter, r *http.Request) {
 			}
 			return e
 		}
+	case "repair-kernel":
+		if arg.Confirm != action {
+			op.end()
+			failure(w, errors.New("Confirmation required"))
+			return
+		}
+		work = func() error { return repairSharedKernel() }
 	default:
 		op.end()
 		http.NotFound(w, r)
 		return
 	}
-	beginJob(action, imageName, map[string]string{"download": "Contacting image server", "install": "Installing image", "remove": "Removing guest slots and STARTUP files", "start": "Selecting image", "restart": "Restarting", "backup": "Reading the backup source", "rescue-update": "Checking the published rescue update"}[action], arg.Slot)
+	beginJob(action, imageName, map[string]string{"download": "Contacting image server", "install": "Installing image", "remove": "Removing guest slots and STARTUP files", "start": "Selecting image", "restart": "Restarting", "backup": "Reading the backup source", "rescue-update": "Checking the published rescue update", "repair-kernel": "Checking the shared kernel"}[action], arg.Slot)
 	go func() {
 		defer op.end()
 		if e := work(); e != nil {
